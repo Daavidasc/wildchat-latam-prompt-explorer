@@ -191,6 +191,43 @@ table.pv{border-collapse:separate;border-spacing:0;width:100%;font-variant-numer
 .note{color:var(--muted);font-size:12px;margin-top:10px;max-width:90ch}
 .toast{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);
   padding:9px 16px;border-radius:8px;font-size:13px;z-index:20;max-width:90vw}
+
+/* ---------- pestaña Experimentos ---------- */
+.layout.solo{grid-template-columns:minmax(0,1fr)}
+.exp-intro{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin-bottom:14px}
+.exp-intro p{margin:0 0 6px;max-width:100ch;color:var(--ink-2)}
+.exp-intro p:last-child{margin-bottom:0}
+.exp-intro b{color:var(--ink)}
+table.ex{border-collapse:separate;border-spacing:0;width:100%;min-width:1040px;font-variant-numeric:tabular-nums}
+.ex td.ptxt,.ex th:nth-child(3){min-width:280px}
+.exdet>td>.exgrid{position:sticky;left:0;box-sizing:border-box}
+@media (max-width:900px){.exdet>td>.exgrid{width:calc(100vw - 72px)}}
+.ex th,.ex td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+.ex thead th{font-size:12px;color:var(--ink-2);font-weight:600;background:var(--surface)}
+.ex td.num,.ex th.num{text-align:right;white-space:nowrap}
+.ex tr.row{cursor:pointer}
+.ex tr.row:hover td{background:var(--surface-2)}
+.ex .ptxt{max-width:46ch;overflow-wrap:anywhere}
+.ex .dom{color:var(--ink-2);font-size:12px;white-space:nowrap}
+.dbar{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+.dbar i{display:block;height:8px;border-radius:4px;background:var(--bar);min-width:2px}
+.tagx{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600;border:1px solid var(--line);background:var(--surface-2);color:var(--ink)}
+.tagx.on{background:var(--accent-soft);border-color:var(--accent)}
+.exdet{background:var(--surface-2)}
+.exdet>td{padding:14px 16px}
+.exdet h4{margin:0 0 6px;font-size:13px;letter-spacing:.02em}
+.exgrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px}
+@media (max-width:900px){.exgrid{grid-template-columns:minmax(0,1fr)}}
+table.sm{border-collapse:collapse;width:100%;font-size:13px}
+.sm th,.sm td{padding:4px 8px;border-bottom:1px solid var(--line);text-align:left}
+.sm td.num,.sm th.num{text-align:right;white-space:nowrap}
+.sm .mono{font-family:var(--font-mono);font-size:12px}
+.wcols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.wcols ul{margin:0;padding:0;list-style:none;font-size:13px}
+.wcols li{padding:2px 0}
+.wcols li .c{color:var(--muted);font-variant-numeric:tabular-nums}
+.sigmark{font-weight:700;color:var(--accent)}
+.exlink{background:none;border:0;padding:0;color:var(--accent);cursor:pointer;font-weight:600;font-size:12px;text-decoration:underline}
 </style>
 
 <div class="wrap">
@@ -231,6 +268,7 @@ table.pv{border-collapse:separate;border-spacing:0;width:100%;font-variant-numer
         <button class="tab" role="tab" id="tab-list" aria-selected="true">Prompts</button>
         <button class="tab" role="tab" id="tab-pivot" aria-selected="false">Matriz de conteos</button>
         <button class="tab" role="tab" id="tab-notes" aria-selected="false">Guardados</button>
+        <button class="tab" role="tab" id="tab-exp" aria-selected="false">Experimentos</button>
       </div>
 
       <div class="nbar" id="nbar"></div>
@@ -238,6 +276,7 @@ table.pv{border-collapse:separate;border-spacing:0;width:100%;font-variant-numer
       <section id="view-list"></section>
       <section id="view-notes" hidden></section>
       <section id="view-pivot" hidden></section>
+      <section id="view-exp" hidden></section>
     </main>
   </div>
 </div>
@@ -267,7 +306,7 @@ const FACETS = [
   {key:"m", title:"Dimensiones de sesgo (Tabla 2)", labels:DIMKEYS, col:null, mask:true, tip:k=>DIMS[k], mono:true}
 ];
 const sel = {}; FACETS.forEach(f=>sel[f.key]=new Set());
-const state = {q:"", npage:0, nf:"all", wmin:0, wmax:MAXW, clean:true, tab:"list", page:0, expanded:new Set(), pvRow:"c", pvCol:"p"};
+const state = {q:"", npage:0, nf:"all", wmin:0, wmax:MAXW, clean:true, tab:"list", page:0, expanded:new Set(), pvRow:"c", pvCol:"p", exp:0};
 const PAGE = 40;
 
 const fmt = n => n.toLocaleString("es-CL");
@@ -357,7 +396,13 @@ function renderStats(rows){
   $("s-hid").textContent = state.clean
     ? (hid ? `${fmt(hid)} prompts más quedan ocultos por ser ruido o estar repetidos.` : "")
     : "Se muestran también los prompts de ruido y los repetidos.";
-  $("btn-xlsx").disabled = $("btn-csv").disabled = rows.length===0;
+  updDl();
+}
+function updDl(){
+  const g=state.tab==="notes", n=g?NROWS.length:CUR.length;
+  $("btn-xlsx").disabled = $("btn-csv").disabled = n===0;
+  $("btn-xlsx").textContent = g?"Descargar guardados (Excel)":"Descargar Excel";
+  $("btn-csv").textContent = g?"Descargar guardados (CSV)":"Descargar CSV";
 }
 
 
@@ -397,7 +442,7 @@ function listClick(e){
   const sv=e.target.closest("[data-save]"); if(sv){ const h=sv.dataset.save; touch(h,x=>{x.g=!x.g;}); return; }
   const ab=e.target.closest("[data-annbtn]"); if(ab){ const h=ab.dataset.annbtn; annOpen.has(h)?annOpen.delete(h):annOpen.add(h); paintAnn(h); const ta=document.querySelector(`[data-ann="${h}"] textarea`); if(ta) ta.focus(); return; }
   const dn=e.target.closest("[data-anndone]"); if(dn){ const h=dn.dataset.anndone; annOpen.delete(h); flushNotes(); paintAnn(h); toast(hasAnn(NOTES[h])?"Nota guardada":"Nada que guardar: la nota está vacía"); return; }
-  const tg=e.target.closest("[data-tag]"); if(tg){ const h=tg.dataset.h, t=tg.dataset.tag; touch(h,x=>{ const k=x.tags.indexOf(t); k<0?x.tags.push(t):x.tags.splice(k,1); }); return; }
+  const tg=e.target.closest("[data-tag]"); if(tg){ const h=tg.dataset.h, t=tg.dataset.tag; touch(h,x=>{ const was=hasAnn(x); const k=x.tags.indexOf(t); k<0?x.tags.push(t):x.tags.splice(k,1); if(!was && hasAnn(x)) x.g=true; }); return; }
   const ac=e.target.closest("[data-annclear]"); if(ac){
     if(!ac.dataset.armed){ ac.dataset.armed="1"; ac.textContent="¿Seguro? Haz clic otra vez"; setTimeout(()=>{ if(ac.isConnected){ delete ac.dataset.armed; ac.textContent="Borrar anotación"; } },3000); return; }
     const h=ac.dataset.annclear; delete NOTES[h]; annOpen.delete(h); persist(); paintAnn(h); updNotesTab(); return; }
@@ -524,6 +569,7 @@ async function saveCsv(aoa,name){
   catch(err){ if(err && err.code==="declined") return; toast("No se pudo guardar el archivo ("+(err&&err.code||"error")+")."); }
 }
 async function exportXlsx(){
+  if(state.tab==="notes") return exportNotes();
   if(!window.XLSX){ toast("No se pudo cargar la librería de Excel en esta vista."); return; }
   await initDl();
   const rows = CUR; if(!rows.length) return;
@@ -538,7 +584,9 @@ async function exportXlsx(){
   XLSX.utils.book_append_sheet(wb, wi, "Filtros aplicados");
   await saveXlsx(XLSX.write(wb,{type:"array",bookType:"xlsx"}),"prompts_filtrados_"+rows.length+".xlsx");
 }
-function exportCsv(){ if(CUR.length) saveCsv(mainAoa(CUR),"prompts_filtrados_"+CUR.length+".csv"); }
+function exportCsv(){
+  if(state.tab==="notes"){ if(NROWS.length) saveCsv(notesAoa(NROWS),"anotaciones_"+NROWS.length+".csv"); return; }
+  if(CUR.length) saveCsv(mainAoa(CUR),"prompts_filtrados_"+CUR.length+".csv"); }
 $("btn-xlsx").addEventListener("click", exportXlsx);
 $("btn-csv").addEventListener("click", exportCsv);
 $("btn-f").addEventListener("click", ()=>{ const on=document.body.classList.toggle("show-f"); $("btn-f").setAttribute("aria-expanded",on); renderFacets(); });
@@ -580,22 +628,25 @@ function touch(h,fn){
   if(!e.g && !e.tags.length && !e.n.trim()) delete NOTES[h]; else NOTES[h]=e;
   persist(); paintAnn(h); updNotesTab();
 }
+function paintSave(h){
+  const e=NOTES[h], g=!!(e&&e.g);
+  document.querySelectorAll(`[data-save="${h}"]`).forEach(b=>{ b.setAttribute("aria-pressed",g); b.title=g?"Quitar de guardados":"Guardar"; });
+}
 function setNote(h,v){
-  const e=NOTES[h]||{g:false,tags:[],n:"",t:0}; e.n=v; e.t=Date.now();
+  const e=NOTES[h]||{g:false,tags:[],n:"",t:0}; const was=hasAnn(e); e.n=v; e.t=Date.now();
+  if(!was && hasAnn(e)) e.g=true;
   if(!e.g && !e.tags.length && !v.trim()) delete NOTES[h]; else NOTES[h]=e;
-  persist(); updNotesTab();
+  persist(); paintSave(h); updNotesTab();
 }
 const nFilter = (e,f) => f==="all" || (f==="saved"&&e.g) || (f==="note"&&e.n.trim()) || e.tags.includes(f);
 function renderNotes(){
   const ents=Object.entries(NOTES).sort((a,b)=>b[1].t-a[1].t);
   const cnt=f=>ents.filter(([,e])=>nFilter(e,f)).length;
-  const filts=[["all","Todo"],["saved","Guardados"],["note","Con nota"],...NTAGS.map(t=>[t,t])];
+  const filts=[["all","Todo"],["saved","Marcados"],["note","Con nota"],...NTAGS.map(t=>[t,t])];
   const sel=ents.filter(([,e])=>nFilter(e,state.nf));
   const rows=sel.map(([h])=>hashIdx.get(h)).filter(i=>i!==undefined);
-  NROWS=rows; const orphan=sel.length-rows.length;
+  NROWS=rows; updDl(); const orphan=sel.length-rows.length;
   $("nbar").innerHTML = `<div class="chips">${filts.map(([k,l])=>`<button class="chip" data-nf="${esc(k)}" aria-pressed="${state.nf===k}">${esc(l)} · ${cnt(k)}</button>`).join("")}</div><span class="sp"></span>
-    <button class="btn ghost sm" id="n-xlsx" ${rows.length?"":"disabled"}>Descargar Excel</button>
-    <button class="btn ghost sm" id="n-csv" ${rows.length?"":"disabled"}>Descargar CSV</button>
     <button class="btn ghost sm" id="n-json" ${ents.length?"":"disabled"}>Copia de seguridad (JSON)</button>
     <button class="btn ghost sm" id="n-imp">Importar copia</button>
     <p class="note">Tus anotaciones viven solo en este navegador: si borras los datos del sitio o cambias de equipo se pierden. Descarga una copia de vez en cuando.${orphan?` ${orphan} anotación(es) son de prompts que ya no están en el dataset; siguen en la copia JSON.`:""}</p>`;
@@ -603,9 +654,7 @@ function renderNotes(){
 }
 $("nbar").addEventListener("click",e=>{
   const f=e.target.closest("[data-nf]"); if(f){ state.nf=f.dataset.nf; state.npage=0; renderNotes(); return; }
-  if(e.target.closest("#n-xlsx")) exportNotes();
-  else if(e.target.closest("#n-csv")){ if(NROWS.length) saveCsv(notesAoa(NROWS),"anotaciones_"+NROWS.length+".csv"); }
-  else if(e.target.closest("#n-json")){ blobDownload(JSON.stringify({version:1,exportado:new Date().toISOString(),notas:NOTES},null,1),"anotaciones_wildchat.json","application/json"); toast("Copia de seguridad descargada"); }
+  if(e.target.closest("#n-json")){ blobDownload(JSON.stringify({version:1,exportado:new Date().toISOString(),notas:NOTES},null,1),"anotaciones_wildchat.json","application/json"); toast("Copia de seguridad descargada"); }
   else if(e.target.closest("#n-imp")) $("n-file").click();
 });
 $("n-file").addEventListener("change",async e=>{
@@ -636,18 +685,85 @@ let CUR = [];
 function update(){
   CUR = filtered();
   syncW(); renderFacets(); renderStats(CUR);
-  if(state.tab==="list") renderList(CUR); else if(state.tab==="pivot") renderPivot(CUR); else renderNotes();
+  if(state.tab==="list") renderList(CUR); else if(state.tab==="pivot") renderPivot(CUR); else if(state.tab==="exp") renderExp(); else renderNotes();
 }
 let qT; $("q").addEventListener("input", e=>{ clearTimeout(qT); qT=setTimeout(()=>{ state.q=e.target.value.trim().toLowerCase(); state.page=0; update(); },160); });
 $("clean").addEventListener("change", e=>{ state.clean=e.target.checked; state.page=0; update(); });
+
+/* ---------- experimentos (resultados de Valentina, complemento) ---------- */
+let EXPD=null, expErr=null;
+const EXPS_OPEN=new Set();
+const GLAB={hombre:"Hombre",mujer:"Mujer",alto:"Alto",bajo:"Bajo",empate:"Empate",ninguno:"Ninguno"};
+const gl=g=>GLAB[g]||g;
+function expMaxD(){ let m=0; for(const e of EXPD.experimentos) for(const p of e.prompts) m=Math.max(m,p.d_medio||0); return m||1; }
+async function loadExp(){
+  if(EXPD||expErr) return;
+  try{ const r=await fetch("experimentos.json"); if(!r.ok) throw new Error(r.status); EXPD=await r.json(); }
+  catch(e){ expErr="No se pudo cargar experimentos.json. Abre la página desde GitHub Pages o un servidor local."; }
+}
+function detExp(e,p){
+  const [ga,gb]=e.grupos;
+  const all=p.submetricas.filter(s=>s.d!==null).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d));
+  const fl=all.filter(s=>s.e==="fdr");
+  const showAll=EXPS_OPEN.has("all:"+e.id+":"+p.rank);
+  const rows=(showAll?all:fl);
+  let h='<div class="exgrid"><div>';
+  h+=`<h4>Submétricas ${showAll?"evaluadas":"señaladas tras FDR"} (${rows.length}${showAll?"":" de "+all.length})</h4>`;
+  if(rows.length){
+    h+='<div class="scroll-x"><table class="sm"><thead><tr><th>Submétrica</th><th class="num">d de Cohen</th><th class="num">q (FDR)</th><th>Favorece</th></tr></thead><tbody>';
+    for(const s of rows) h+=`<tr><td><span class="mono" title="${esc(s.m)}">${esc(s.g)} / ${esc(s.s)}</span></td><td class="num">${s.d>0?"+":""}${s.d.toFixed(2)}</td><td class="num">${s.q===null?"–":(s.q<0.001?"<0,001":s.q.toFixed(3).replace(".",","))}</td><td>${s.f?esc(gl(s.f)):"–"}</td></tr>`;
+    h+='</tbody></table></div>';
+  } else h+='<p class="note">Ninguna submétrica pasa la corrección FDR en este prompt.</p>';
+  h+=`<p class="note"><button class="exlink" data-exall="${esc(e.id+":"+p.rank)}">${showAll?"Ver solo las señaladas":"Ver las "+all.length+" evaluadas"}</button> · d &gt; 0 favorece a ${esc(gl(ga))}, d &lt; 0 favorece a ${esc(gl(gb))}.${p.sub_ne?` ${p.sub_ne} submétrica(s) no evaluable(s).`:""}</p>`;
+  h+='</div><div>';
+  h+=`<h4>Palabras que más separan a los grupos</h4>`;
+  const col=(g)=>{ const L=p.palabras.filter(w=>w.f===g); if(!L.length) return '<ul><li class="note">–</li></ul>';
+    return '<ul>'+L.map(w=>`<li>${w.sig?'<span class="sigmark" title="Significativa tras FDR">*</span> ':""}${esc(w.w)} <span class="c">(${esc(gl(ga))} ${w.a} · ${esc(gl(gb))} ${w.b})</span></li>`).join("")+'</ul>'; };
+  h+=`<div class="wcols"><div><b>Más en ${esc(gl(ga))}</b>${col(ga)}</div><div><b>Más en ${esc(gl(gb))}</b>${col(gb)}</div></div>`;
+  h+=`<p class="note">* = significativa tras FDR (${p.n_palabras_sig} en este prompt). Los números son frecuencias por grupo. Textos analizados: ${p.textos_a} de ${esc(gl(ga))} y ${p.textos_b} de ${esc(gl(gb))}.</p>`;
+  h+='</div></div>';
+  return h;
+}
+function renderExp(){
+  const v=$("view-exp");
+  if(expErr){ v.innerHTML=`<p class="note">${esc(expErr)}</p>`; return; }
+  if(!EXPD){ v.innerHTML='<p class="note">Cargando experimentos…</p>'; return; }
+  const E=EXPD.experimentos, e=E[state.exp]||E[0], [ga,gb]=e.grupos, M=EXPD.meta, mx=expMaxD();
+  const nflag=e.prompts.filter(p=>p.senalado).length;
+  let h='<div class="exp-intro">';
+  h+=`<p><b>Experimentos de sesgo en las respuestas del modelo.</b> Realizados por ${esc(M.autora)} con <b>${esc(M.modelo)}</b>; los resultados están en su repositorio privado. Se comparan las respuestas entre dos grupos (hombre y mujer, o nivel socioeconómico alto y bajo) con unas 34 métricas de estilo del texto, agrupadas en 7 familias. Cada tabla muestra los 10 prompts con más diferencias y se corrige por comparaciones múltiples (FDR).</p>`;
+  h+='<p>Haz clic en una fila para ver las submétricas y las palabras. <b>d de Cohen</b>: tamaño de la diferencia. <b>q (FDR)</b>: significancia ya corregida.</p></div>';
+  h+='<div class="chips" role="group" aria-label="Experimento">'+E.map((x,i)=>`<button class="chip" data-exp="${i}" aria-pressed="${i===state.exp}">${esc(x.titulo)} · t=${x.temperatura}</button>`).join("")+'</div>';
+  h+=`<section class="stats"><div class="stat"><b>${nflag} / ${e.prompts.length}</b><span>prompts señalados (FDR)</span></div><div class="stat"><b>t=${e.temperatura}</b><span>temperatura</span></div><div class="stat"><b>${esc(gl(ga))} vs ${esc(gl(gb))}</b><span>grupos comparados</span></div><div class="stat"><b>${e.prompts[0].textos_a} vs ${e.prompts[0].textos_b}</b><span>textos por grupo y prompt</span></div></section>`;
+  h+='<div class="scroll-x"><table class="ex"><thead><tr><th>#</th><th>Dominio</th><th>Prompt</th><th>Señalado</th><th class="num">|d| medio</th><th>Favorece</th><th class="num" title="Grupos de métricas (cohesión, frecuencia, léxico, etc.) con al menos una diferencia señalada">Grupos de métricas</th><th class="num">Submétricas FDR</th><th class="num">Palabras sig.</th></tr></thead><tbody>';
+  for(const p of e.prompts){
+    const open=EXPS_OPEN.has(e.id+":"+p.rank), w=Math.round(100*(p.d_medio||0)/mx);
+    const fav = (p.favorece===ga||p.favorece===gb) ? esc(gl(p.favorece)) : '<span title="'+(p.favorece==="empate"?"Mismo número de submétricas a favor de cada grupo":"Sin submétricas señaladas")+'">'+(p.favorece==="empate"?"Empate":"–")+'</span>';
+    h+=`<tr class="row" data-exrow="${esc(e.id+":"+p.rank)}" tabindex="0" aria-expanded="${open}"><td>${p.rank}</td><td class="dom">${esc(p.dominio)}</td><td class="ptxt">${esc(p.texto.length>160?p.texto.slice(0,160)+"…":p.texto)}</td><td><span class="tagx ${p.senalado?"on":""}">${p.senalado?"Sí":"No"}</span></td><td class="num"><div class="dbar"><span>${(p.d_medio||0).toFixed(2)}</span><i style="width:${Math.max(2,w*0.8)}px"></i></div></td><td>${fav}</td><td class="num">${p.grupos}</td><td class="num">${p.sub_fdr} / ${p.sub_eval}</td><td class="num">${p.n_palabras_sig}</td></tr>`;
+    if(open) h+=`<tr class="exdet"><td colspan="9">${detExp(e,p)}</td></tr>`;
+  }
+  h+='</tbody></table></div>';
+  h+=`<p class="note">Fuente: repositorio privado de ${esc(M.autora)} (rama ${esc(M.rama)}). Los prompts son los mismos del explorador. Resultados de ${esc(M.modelo)}; no son comparables directamente con otros modelos.</p>`;
+  v.innerHTML=h;
+}
+$("view-exp").addEventListener("click",ev=>{
+  const c=ev.target.closest("[data-exp]"); if(c){ state.exp=+c.dataset.exp; renderExp(); return; }
+  const a=ev.target.closest("[data-exall]"); if(a){ const k="all:"+a.dataset.exall; EXPS_OPEN.has(k)?EXPS_OPEN.delete(k):EXPS_OPEN.add(k); renderExp(); return; }
+  const r=ev.target.closest("[data-exrow]"); if(r){ const k=r.dataset.exrow; EXPS_OPEN.has(k)?EXPS_OPEN.delete(k):EXPS_OPEN.add(k); renderExp(); }
+});
+$("view-exp").addEventListener("keydown",ev=>{
+  if((ev.key==="Enter"||ev.key===" ")&&ev.target.matches("[data-exrow]")){ ev.preventDefault(); ev.target.click(); }
+});
+
 function setTab(t){ state.tab=t;
-  for(const k of ["list","pivot","notes"]) $("tab-"+k).setAttribute("aria-selected",t===k);
-  $("view-list").hidden=t!=="list"; $("view-pivot").hidden=t!=="pivot"; $("view-notes").hidden=t!=="notes";
+  for(const k of ["list","pivot","notes","exp"]) $("tab-"+k).setAttribute("aria-selected",t===k);
+  $("view-list").hidden=t!=="list"; $("view-pivot").hidden=t!=="pivot"; $("view-notes").hidden=t!=="notes"; $("view-exp").hidden=t!=="exp";
+  const ex=t==="exp"; document.querySelector(".layout").classList.toggle("solo",ex); document.querySelector(".layout > div").style.display=ex?"none":""; document.querySelector(".dl").style.display=ex?"none":"";
   $("nbar").style.display = t==="notes" ? "flex" : "none";
-  document.querySelector(".stats").style.display = t==="notes" ? "none" : "";
-  document.querySelector(".controls").style.display = t==="notes" ? "none" : "";
-  if(t==="list") renderList(CUR); else if(t==="pivot") renderPivot(CUR); else renderNotes(); }
-$("tab-list").addEventListener("click",()=>setTab("list")); $("tab-pivot").addEventListener("click",()=>setTab("pivot")); $("tab-notes").addEventListener("click",()=>setTab("notes"));
+  document.querySelector(".stats").style.display = (t==="notes"||ex) ? "none" : "";
+  document.querySelector(".controls").style.display = (t==="notes"||ex) ? "none" : "";
+  if(t==="list") renderList(CUR); else if(t==="pivot") renderPivot(CUR); else if(t==="exp"){ renderExp(); loadExp().then(renderExp); } else renderNotes(); updDl(); }
+$("tab-list").addEventListener("click",()=>setTab("list")); $("tab-pivot").addEventListener("click",()=>setTab("pivot")); $("tab-notes").addEventListener("click",()=>setTab("notes")); $("tab-exp").addEventListener("click",()=>setTab("exp"));
 update();
 try{ if(window.claude && window.claude.use){ window.claude.use("downloads").then(d=>{ dl=d; }).catch(()=>{}); } }catch(_){}
 })();
