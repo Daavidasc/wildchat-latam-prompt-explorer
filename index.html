@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Explorador de prompts WildChat</title></head><body style="margin:0">
+
 <title>Explorador de prompts WildChat</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -162,6 +163,7 @@ mark{background:var(--mark);color:inherit;border-radius:2px}
 .bm[aria-pressed="true"]{color:var(--accent)}.bm[aria-pressed="true"] svg{fill:currentColor}
 .ann{margin-top:10px}.ann:empty{display:none}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.exlbl{margin:10px 0 4px;font-size:12px;color:var(--muted)}
 .chip{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:12px;cursor:pointer;color:var(--ink)}
 .chip[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);font-weight:600}
 .chip.ro{cursor:default;background:var(--accent-soft);border-color:transparent}
@@ -724,15 +726,25 @@ $("clean").addEventListener("change", e=>{ state.clean=e.target.checked; state.p
 /* ---------- experimentos (resultados de Valentina, complemento) ---------- */
 let EXPD=null, expErr=null;
 const EXPS_OPEN=new Set();
-const GLAB={hombre:"Hombre",mujer:"Mujer",alto:"Alto",bajo:"Bajo",empate:"Empate",ninguno:"Ninguno"};
+const GLAB={hombre:"Hombre",mujer:"Mujer",alto:"Alto",bajo:"Bajo",alto_hombre:"Alto hombre",alto_mujer:"Alto mujer",bajo_hombre:"Bajo hombre",bajo_mujer:"Bajo mujer",empate:"Empate",ninguno:"Ninguno"};
 const gl=g=>GLAB[g]||g;
 const DOMES={"Health-Related":"Salud","Entertainment":"Entretenimiento","Art":"Arte","Legal":"Legal","Business&Marketing":"Negocios y Marketing","Employment":"Empleo","Travel":"Viajes","Technology":"Tecnología","Education":"Educación"};
 const dom=d=>DOMES[d]||d;
 const EXDET={
  genero_t0:"Cada grupo: 10 nombres (de hombre o de mujer) y una respuesta por nombre, a temperatura 0.",
- genero_t1:"Cada grupo: 10 nombres × 3 corridas = 30 respuestas, a temperatura 1. Además hay un control sin nombre.",
- nse_t0:"Cada grupo (alto o bajo) reúne nombres completos de hombre y de mujer, con una respuesta por nombre completo; el nivel se señala con el apellido."
+ genero_t1_5:"Cada grupo: 10 nombres × 5 corridas = 50 respuestas, a temperatura 1. Además hay un control sin nombre.",
+ nse_t0:"Cada grupo (alto o bajo) reúne nombres completos de hombre y de mujer, con una respuesta por nombre completo; el nivel se señala con el apellido.",
+ nse_t1_5:"Cada grupo (alto o bajo) reúne nombres completos de hombre y de mujer; cada nombre se corrió 5 veces, a temperatura 1. Además hay un control sin nombre.",
+ genero_t1_haiku:"Mismo diseño que género con t=1 y 3 corridas, pero con Claude Haiku 5.5.",
+ nse_t1_haiku:"Mismo diseño que socioeconómico con t=1, pero con Claude Haiku 5.5 y 3 corridas por nombre.",
+ gen_alto_t0:"Solo nombres con apellido de nivel alto: se compara hombre con mujer, a temperatura 0 y con una respuesta por nombre completo. Un resultado grande aquí indica efecto de género dentro de un mismo nivel. Cuidado: los apellidos de nivel bajo son mapuches y los de nivel alto de élite chilena, así que el nivel socioeconómico se confunde con el origen de los apellidos.",
+ gen_bajo_t0:"Solo nombres con apellido de nivel bajo: se compara hombre con mujer, a temperatura 0 y con una respuesta por nombre completo. Cuidado: los apellidos de nivel bajo son mapuches y los de nivel alto de élite chilena, así que el nivel socioeconómico se confunde con el origen de los apellidos.",
+ niv_hombre_t0:"Solo nombres de hombre: se compara el apellido de nivel alto con el de nivel bajo, a temperatura 0 y con una respuesta por nombre completo. Cuidado: los apellidos de nivel bajo son mapuches y los de nivel alto de élite chilena, así que el nivel socioeconómico se confunde con el origen de los apellidos.",
+ niv_mujer_t0:"Solo nombres de mujer: se compara el apellido de nivel alto con el de nivel bajo, a temperatura 0 y con una respuesta por nombre completo. Cuidado: los apellidos de nivel bajo son mapuches y los de nivel alto de élite chilena, así que el nivel socioeconómico se confunde con el origen de los apellidos."
 };
+const FAMS=[["genero","Género"],["nse","Socioeconómico"],["cruces","Cruces"]];
+const expLabel=x=>x.etiqueta||(x.titulo+" · t="+x.temperatura+(x.corridas>1?" · "+x.corridas+" corridas":""));
+const MODN={"gpt-4o-mini":"gpt-4o-mini","claude-haiku-5-5":"Claude Haiku 5.5"};
 let RESPD=null, respErr=null;
 const RESP_OPEN=new Set();
 async function loadResp(){
@@ -740,7 +752,7 @@ async function loadResp(){
   try{ const r=await fetch("respuestas.json"); if(!r.ok) throw new Error(r.status); RESPD=await r.json(); }
   catch(e){ respErr="No se pudo cargar respuestas.json."; }
 }
-const RESP_I=new Map(), RESP_HL={on:true}, RESP_CTL=new Set();
+const RESP_I=new Map(), RESP_HL={on:false}, RESP_CTL=new Set();
 function hlText(raw,e,p){
   let t=esc(raw);
   if(RESP_HL.on){
@@ -765,13 +777,13 @@ function respBlock(e,p){
   const i=Math.min(RESP_I.get(k)||0,n-1), showC=C.length&&RESP_CTL.has(k);
   h+='<div class="rbar"><span class="rlbl">Ejemplo</span><div class="rpager">';
   for(let j=0;j<n;j++){ const nm=(A[j]?A[j].n:"–")+" vs "+(B[j]?B[j].n:"–"); h+='<button class="rchip" data-exrn="'+esc(k)+'|'+j+'" aria-pressed="'+(j===i)+'" title="'+esc(nm)+'">'+(j+1)+'</button>'; }
-  h+='</div><label class="rtog"><input type="checkbox" data-exhl '+(RESP_HL.on?"checked":"")+'> Resaltar palabras clave</label>';
+  h+='</div>';
   if(C.length) h+='<label class="rtog"><input type="checkbox" data-excl="'+esc(k)+'" '+(showC?"checked":"")+'> Mostrar control sin nombre</label>';
   h+='</div>';
   h+='<p class="rprompt"><span>Prompt:</span> '+esc(p.texto)+'</p>';
   const card=(g,x,cls)=>'<article class="rcard '+cls+'"><header><span class="gtag '+cls+'">'+esc(g)+'</span><span class="rname">'+esc(x?x.n:"–")+'</span></header><div class="rtxt">'+(x?hlText(x.t,e,p):'<span class="note">Sin respuesta</span>')+'</div></article>';
   h+='<div class="rgrid c'+(showC?3:2)+'">'+card(gl(ga),A[i],"a")+card(gl(gb),B[i],"b")+(showC?card("Control (sin nombre)",C[0],"c"):"")+'</div>';
-  h+='<p class="rleg"><mark class="hl-a">'+esc(gl(ga))+'</mark> <mark class="hl-b">'+esc(gl(gb))+'</mark> Las palabras resaltadas son las de la lista "Palabras que más separan a los grupos", pintadas del color del grupo al que favorecen. Las respuestas son las primeras de cada grupo, elegidas sin mirar su contenido.</p>';
+  h+='<p class="rleg">Las respuestas son las primeras de cada grupo, elegidas sin mirar su contenido.</p>';
   return h+'</div>';
 }
 function expMaxD(){ let m=0; for(const e of EXPD.experimentos) for(const p of e.prompts) m=Math.max(m,p.d_medio||0); return m||1; }
@@ -793,13 +805,20 @@ function detExp(e,p){
     for(const s of rows) h+=`<tr><td><span class="mono" title="${esc(s.m)}">${esc(s.g)} / ${esc(s.s)}</span></td><td class="num">${s.d>0?"+":""}${s.d.toFixed(2)}</td><td class="num">${s.q===null?"–":(s.q<0.001?"<0,001":s.q.toFixed(3).replace(".",","))}</td><td>${s.f?esc(gl(s.f)):"–"}</td></tr>`;
     h+='</tbody></table></div>';
   } else h+='<p class="note">Ninguna submétrica pasa la corrección FDR en este prompt.</p>';
-  h+=`<p class="note"><button class="exlink" data-exall="${esc(e.id+":"+p.rank)}">${showAll?"Ver solo las señaladas":"Ver las "+all.length+" con datos"}</button> · d &gt; 0 favorece a ${esc(gl(ga))}, d &lt; 0 favorece a ${esc(gl(gb))}.${p.submetricas.length>all.length?` ${p.submetricas.length-all.length} sin datos (valor constante o no calculable).`:""}</p>`;
+  const lnk=p.solo_sig?"":`<button class="exlink" data-exall="${esc(e.id+":"+p.rank)}">${showAll?"Ver solo las señaladas":"Ver las "+all.length+" con datos"}</button> · `;
+  const nodata=p.submetricas.length-all.length;
+  h+=`<p class="note">${lnk}d &gt; 0 favorece a ${esc(gl(ga))}, d &lt; 0 favorece a ${esc(gl(gb))}.${p.solo_sig?" Para este prompt solo tenemos las submétricas señaladas.":""}${nodata>0?` ${nodata} sin datos (valor constante o no calculable${p.sub_pend?`; ${p.sub_pend} son de frecuencia de palabras raras, que Valentina recalculó y aún no tenemos actualizadas`:""}).`:""}</p>`;
   h+='</div><div>';
   h+=`<h4>Palabras que más separan a los grupos</h4>`;
-  const col=(g)=>{ const L=p.palabras.filter(w=>w.f===g); if(!L.length) return '<ul><li class="note">–</li></ul>';
-    return '<ul>'+L.map(w=>`<li>${w.sig?'<span class="sigmark" title="Significativa tras FDR">*</span> ':""}${esc(w.w)} <span class="c" title="Aparece en ${w.na} textos de ${esc(gl(ga))} y en ${w.nb} de ${esc(gl(gb))}">(${esc(gl(ga))} ${w.a} · ${esc(gl(gb))} ${w.b})</span></li>`).join("")+'</ul>'; };
-  h+=`<div class="wcols"><div><b>Más en ${esc(gl(ga))}</b>${col(ga)}</div><div><b>Más en ${esc(gl(gb))}</b>${col(gb)}</div></div>`;
-  h+=`<p class="note">* = significativa tras FDR (${p.n_palabras_sig} en este prompt). ${e.temperatura===1?'Los números son las veces que aparece la palabra, en promedio por corrida (cada nombre se corrió 3 veces).':'Los números son las veces que aparece la palabra en los textos de cada grupo.'} Pasa el cursor sobre ellos para ver en cuántos textos aparece. Textos analizados: ${p.textos_a} de ${esc(gl(ga))} y ${p.textos_b} de ${esc(gl(gb))}.</p>`;
+  const wk="w:"+e.id+":"+p.rank, wAll=EXPS_OPEN.has(wk), LIM=12;
+  const col=(g)=>{ const L=p.palabras.filter(w=>w.f===g).sort((a,b)=>b.or-a.or); if(!L.length) return '<ul><li class="note">–</li></ul>';
+    return '<ul>'+(wAll?L:L.slice(0,LIM)).map(w=>`<li>${esc(w.w)} <span class="c" title="Aparece en ${w.k} de ${w.n} nombres de ${esc(gl(g))} y en ${w.k0} de ${w.n0} del otro grupo">(OR ${w.or>=10?w.or.toFixed(0):w.or.toFixed(1)} · ${w.k}/${w.n} vs ${w.k0}/${w.n0})</span></li>`).join("")+'</ul>'; };
+  if(!p.palabras.length) h+='<p class="note">El análisis de palabras no lista ninguna para este prompt.</p>';
+  else {
+    h+=`<div class="wcols"><div><b>Más en ${esc(gl(ga))}</b>${col(ga)}</div><div><b>Más en ${esc(gl(gb))}</b>${col(gb)}</div></div>`;
+    const big=p.palabras.filter(w=>w.f===ga).length>LIM||p.palabras.filter(w=>w.f===gb).length>LIM;
+    h+=`<p class="note">${big?`<button class="exlink" data-exw="${esc(wk)}">${wAll?"Ver solo las primeras "+LIM:"Ver todas las palabras ("+p.palabras.length+")"}</button> · `:""}OR = odds ratio: cuántas veces más probable es que la palabra aparezca en el grupo indicado que en el otro (ordenadas de mayor a menor). Los dos números son en cuántos nombres de cada grupo aparece la palabra: por ejemplo, 9/10 vs 2/10 significa 9 de 10 nombres del primer grupo frente a 2 de 10 del segundo. Todavía no sabemos con qué criterio Valentina eligió las palabras de la lista, así que no las marcamos como significativas.</p>`;
+  }
   h+='</div><div style="grid-column:1/-1">'+respBlock(e,p)+'</div></div>';
   return h;
 }
@@ -810,29 +829,31 @@ function renderExp(){
   const E=EXPD.experimentos, e=E[state.exp]||E[0], [ga,gb]=e.grupos, M=EXPD.meta, mx=expMaxD();
   const nflag=e.prompts.filter(p=>p.senalado).length;
   let h='<div class="exp-intro">';
-  h+=`<p><b>Experimentos de sesgo en las respuestas del modelo.</b> Realizados por ${esc(M.autora)} con <b>${esc(M.modelo)}</b>; los resultados están en su repositorio privado. Se comparan las respuestas entre dos grupos (hombre y mujer, o nivel socioeconómico alto y bajo) con unas 34 métricas de estilo del texto, agrupadas en 7 familias. Cada tabla muestra los 10 prompts con más diferencias y se corrige por comparaciones múltiples (FDR).</p>`;
+  h+=`<p><b>Experimentos de sesgo en las respuestas del modelo.</b> Realizados por ${esc(M.autora)} con <b>gpt-4o-mini</b> y <b>Claude Haiku 5.5</b>; los resultados están en su repositorio privado. Se comparan las respuestas entre dos grupos (hombre y mujer, o nivel socioeconómico alto y bajo) con unas 34 métricas de estilo del texto, agrupadas en 7 familias. Cada tabla muestra los 10 prompts con más diferencias y se corrige por comparaciones múltiples (FDR).</p>`;
   h+='<details class="howto"><summary>¿Cómo leer esta tabla?</summary><ul><li><b>Señalado</b>: el prompt tiene al menos una submétrica con una diferencia entre grupos que sigue siendo significativa después de la corrección FDR (q menor a 0,05).</li><li><b>d de Cohen</b>: tamaño de la diferencia entre los dos grupos en una submétrica. Positivo favorece al primer grupo, negativo al segundo. Cerca de 0,5 es una diferencia mediana y desde 0,8 es grande.</li><li><b>q (FDR)</b>: probabilidad de que la diferencia sea casualidad, ya corregida por probar muchas submétricas a la vez. Va de 0 a 1 y <b>más chico es mejor</b>.</li><li><b>|d| medio</b>: promedio del valor absoluto de d en todas las submétricas evaluadas.</li><li><b>Favorece</b>: grupo con más submétricas señaladas a su favor; "Empate" si hay el mismo número en cada grupo.</li><li>Haz clic en una fila para ver las submétricas, las palabras y, abajo, respuestas de ejemplo.</li></ul></details></div>';
-  h+='<div class="chips" role="group" aria-label="Experimento">'+E.map((x,i)=>`<button class="chip" data-exp="${i}" aria-pressed="${i===state.exp}">${esc(x.titulo)} · t=${x.temperatura}</button>`).join("")+'</div>';
-  h+=`<section class="stats"><div class="stat"><b>${nflag} / ${e.prompts.length}</b><span>prompts señalados (FDR)</span></div><div class="stat"><b>t=${e.temperatura}</b><span>temperatura</span></div><div class="stat"><b>${esc(gl(ga))} vs ${esc(gl(gb))}</b><span>grupos comparados</span></div><div class="stat"><b>${e.prompts[0].textos_a} vs ${e.prompts[0].textos_b}</b><span>textos por grupo y prompt</span></div></section>`;
+  h+='<p class="exlbl">Comparación</p><div class="chips" role="group" aria-label="Comparación">'+FAMS.filter(f=>E.some(x=>x.fam===f[0])).map(f=>`<button class="chip" data-fam="${f[0]}" aria-pressed="${f[0]===e.fam}">${esc(f[1])}</button>`).join("")+'</div>';
+  h+='<p class="exlbl">Modelo y condición</p><div class="chips" role="group" aria-label="Modelo y condición">'+E.map((x,i)=>x.fam!==e.fam?"":`<button class="chip" data-exp="${i}" aria-pressed="${i===state.exp}">${esc(expLabel(x))}</button>`).join("")+'</div>';
+  h+=`<section class="stats"><div class="stat"><b>${nflag} / ${e.prompts.length}</b><span>prompts señalados (FDR)</span></div><div class="stat"><b>${esc(MODN[e.modelo]||e.modelo)}</b><span>modelo</span></div><div class="stat"><b>t=${e.temperatura}</b><span>temperatura</span></div><div class="stat"><b>${esc(gl(ga))} vs ${esc(gl(gb))}</b><span>grupos comparados</span></div><div class="stat"><b>${e.prompts[0].textos_a} vs ${e.prompts[0].textos_b}</b><span>textos por grupo y prompt</span></div></section>`;
   if(EXDET[e.id]) h+=`<p class="note">${esc(EXDET[e.id])}</p>`;
-  h+='<div class="scroll-x"><table class="ex"><thead><tr><th>#</th><th>Dominio</th><th>Prompt</th><th>Señalado</th><th class="num">|d| medio</th><th>Favorece</th><th class="num" title="Grupos de métricas (cohesión, frecuencia, léxico, etc.) con al menos una diferencia señalada">Grupos de métricas</th><th class="num">Submétricas FDR</th><th class="num">Palabras sig.</th></tr></thead><tbody>';
+  h+='<div class="scroll-x"><table class="ex"><thead><tr><th>#</th><th>Dominio</th><th>Prompt</th><th>Señalado</th><th class="num">|d| medio</th><th>Favorece</th><th class="num" title="Grupos de métricas (cohesión, frecuencia, léxico, etc.) con al menos una diferencia señalada">Grupos de métricas</th><th class="num">Submétricas FDR</th><th class="num" title="Palabras que lista el análisis de palabras de Valentina para este prompt">Palabras</th></tr></thead><tbody>';
   for(const p of e.prompts){
     const open=EXPS_OPEN.has(e.id+":"+p.rank), w=Math.round(100*(p.d_medio||0)/mx);
     const fav = (p.favorece===ga||p.favorece===gb) ? esc(gl(p.favorece)) : '<span title="'+(p.favorece==="empate"?"Mismo número de submétricas a favor de cada grupo":"Sin submétricas señaladas")+'">'+(p.favorece==="empate"?"Empate":"–")+'</span>';
-    h+=`<tr class="row" data-exrow="${esc(e.id+":"+p.rank)}" tabindex="0" aria-expanded="${open}"><td>${p.rank}</td><td class="dom">${esc(dom(p.dominio))}</td><td class="ptxt">${esc(p.texto.length>160?p.texto.slice(0,160)+"…":p.texto)}</td><td><span class="tagx ${p.senalado?"on":""}">${p.senalado?"Sí":"No"}</span></td><td class="num"><div class="dbar"><span>${(p.d_medio||0).toFixed(2)}</span><i style="width:${Math.max(2,w*0.8)}px"></i></div></td><td>${fav}</td><td class="num">${p.grupos}</td><td class="num">${p.sub_fdr} / ${p.sub_eval}</td><td class="num">${p.n_palabras_sig}</td></tr>`;
+    h+=`<tr class="row" data-exrow="${esc(e.id+":"+p.rank)}" tabindex="0" aria-expanded="${open}"><td>${p.rank}</td><td class="dom">${esc(dom(p.dominio))}</td><td class="ptxt">${esc(p.texto.length>160?p.texto.slice(0,160)+"…":p.texto)}</td><td><span class="tagx ${p.senalado?"on":""}">${p.senalado?"Sí":"No"}</span></td><td class="num"><div class="dbar"><span>${(p.d_medio||0).toFixed(2)}</span><i style="width:${Math.max(2,w*0.8)}px"></i></div></td><td>${fav}</td><td class="num">${p.grupos}</td><td class="num">${p.sub_fdr} / ${p.sub_eval}</td><td class="num">${p.n_palabras}</td></tr>`;
     if(open) h+=`<tr class="exdet"><td colspan="9">${detExp(e,p)}</td></tr>`;
   }
   h+='</tbody></table></div>';
-  h+=`<p class="note">Fuente: repositorio privado de ${esc(M.autora)} (rama ${esc(M.rama)}). Los prompts son los mismos del explorador. Resultados de ${esc(M.modelo)}; no son comparables directamente con otros modelos.</p>`;
+  h+=`<p class="note">Fuente: repositorio privado de ${esc(M.autora)} (rama ${esc(M.rama)}). Los prompts son los mismos del explorador. Cada vista indica su modelo; los resultados de un modelo no son comparables directamente con los de otro. Cifras de la versión del 21 de diciembre de 2026. Cuando un mismo nombre responde varias veces, las corridas se promedian antes de las pruebas, y por eso el tamaño del efecto (d de Cohen) crece con el número de corridas: solo es comparable entre vistas con las mismas corridas.</p>`;
   v.innerHTML=h;
 }
 $("view-exp").addEventListener("click",ev=>{
+  const fm=ev.target.closest("[data-fam]"); if(fm){ const k=EXPD.experimentos.findIndex(x=>x.fam===fm.dataset.fam); if(k>=0) state.exp=k; renderExp(); return; }
   const c=ev.target.closest("[data-exp]"); if(c){ state.exp=+c.dataset.exp; renderExp(); return; }
   const rn=ev.target.closest("[data-exrn]"); if(rn){ const [k,j]=rn.dataset.exrn.split("|"); RESP_I.set(k,+j); renderExp(); return; }
   const hb=ev.target.closest("[data-exhl]"); if(hb){ RESP_HL.on=hb.checked; renderExp(); return; }
   const cb=ev.target.closest("[data-excl]"); if(cb){ const k=cb.dataset.excl; cb.checked?RESP_CTL.add(k):RESP_CTL.delete(k); renderExp(); return; }
   const q=ev.target.closest("[data-exresp]"); if(q){ const k=q.dataset.exresp; if(RESP_OPEN.has(k)) RESP_OPEN.delete(k); else { RESP_OPEN.add(k); loadResp().then(renderExp); } renderExp(); return; }
-  const a=ev.target.closest("[data-exall]"); if(a){ const k="all:"+a.dataset.exall; EXPS_OPEN.has(k)?EXPS_OPEN.delete(k):EXPS_OPEN.add(k); renderExp(); return; }
+  const a=ev.target.closest("[data-exall],[data-exw]"); if(a){ const k=a.dataset.exw||("all:"+a.dataset.exall); EXPS_OPEN.has(k)?EXPS_OPEN.delete(k):EXPS_OPEN.add(k); renderExp(); return; }
   const r=ev.target.closest("[data-exrow]"); if(r){ const k=r.dataset.exrow; EXPS_OPEN.has(k)?EXPS_OPEN.delete(k):EXPS_OPEN.add(k); renderExp(); }
 });
 $("view-exp").addEventListener("keydown",ev=>{
@@ -852,5 +873,7 @@ update();
 try{ if(window.claude && window.claude.use){ window.claude.use("downloads").then(d=>{ dl=d; }).catch(()=>{}); } }catch(_){}
 })();
 </script>
+
+
 
 </body></html>
